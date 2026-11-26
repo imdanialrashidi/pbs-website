@@ -413,8 +413,10 @@ repository.
 The VPS sits behind ArvanCloud's `centralized_arCdnGroup` security group. It
 accepts origin traffic from ArvanCloud CDN and Iranian networks but times out
 from most US/EU addresses. As a result, Let's Encrypt HTTP-01 cannot reach port
-80 and Traefik serves its default certificate to the public until one of these
-infrastructure changes is made:
+80. A self-signed `pbsmarketing.ir` origin certificate is installed in Traefik
+so ArvanCloud CDN can use **Full** (non-strict) origin TLS; until one of these
+infrastructure changes is made, direct public HTTPS still shows a certificate
+warning:
 
 1. **Recommended:** enable ArvanCloud CDN for `pbsmarketing.ir` and
    `www.pbsmarketing.ir`. The edge terminates TLS with Arvan's managed
@@ -427,6 +429,11 @@ infrastructure changes is made:
 3. With an ArvanCloud API key, issue a wildcard certificate over DNS-01
    (`pbsmarketing.ir`, `*.pbsmarketing.ir`) and install it in Traefik. This fixes
    HTTPS for the current network but does not remove the global-access limit.
+
+The origin certificate lives in `/data/coolify/proxy/dynamic/certs/` and is
+selected by Traefik for `pbsmarketing.ir` and `www.pbsmarketing.ir`. Do not
+choose **Full (strict)** at the CDN for this self-signed origin; use **Full**
+until a publicly trusted origin certificate is installed.
 
 Do not claim HTTPS is complete until a normal client validates the certificate:
 
