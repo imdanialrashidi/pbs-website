@@ -259,9 +259,11 @@ There are exactly four public channels: WhatsApp, Bale, Telegram and phone.
 - The production image is `Dockerfile`: Node 24 build stage, nginx 1.29 runtime,
   port 80 and `/healthz`. `docker/nginx.conf` owns cache, compression, security
   headers and the static 404. TLS, HTTP/2, HTTP/3 and redirects stay at Traefik.
-- A push to `main` triggers the repository webhook and a Coolify deployment. The
-  image build must run `npm run verify`. Keep `.github/workflows/verify.yml`
-  pinned to full commit SHAs, least-privilege permissions and a lockfile install.
+- A server-side timer polls `main` every 60 seconds and queues a Coolify
+  deployment on change; inbound GitHub webhooks are unreliable behind the
+  ArvanCloud security group. The image build must run `npm run verify`. Keep
+  `.github/workflows/verify.yml` pinned to full commit SHAs, least-privilege
+  permissions and a lockfile install.
 - The ArvanCloud security group `centralized_arCdnGroup` admits origin traffic
   from ArvanCloud CDN and Iranian networks but times out from most US/EU
   addresses, so Let's Encrypt HTTP-01 fails. HTTPS is not complete until the

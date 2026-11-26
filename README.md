@@ -377,7 +377,7 @@ from it. There is no server runtime.
 | Origin | `Dockerfile`: Node 24 build stage, nginx 1.29 runtime on port 80 |
 | Health | `GET /healthz` -> `200 ok`, checked by Coolify |
 | Limits | 128 MB memory, 256 MB swap |
-| Auto deploy | GitHub `push` webhook -> Coolify; the image build runs `npm run verify` |
+| Auto deploy | server-side poll of `main` every 60 s -> Coolify; the image build runs `npm run verify` |
 | CI | `.github/workflows/verify.yml` runs `npm ci` and `npm run verify` |
 
 The GitHub Pages workflow has been retired. `public/CNAME` is still used for
@@ -391,14 +391,22 @@ git commit -m "..."
 git push origin main
 ```
 
-The push triggers the repository webhook. Coolify clones `main`, builds the
-image, runs `npm run verify` inside the build, starts the new container, waits
-for `/healthz`, and retires the old one. The GitHub Actions check runs in
-parallel. No manual command on the server is needed.
+A systemd timer on the origin checks `main` every 60 seconds and queues a
+Coolify deployment when the commit changes. Coolify clones the repository,
+builds the image, runs `npm run verify` inside the build, starts the new
+container, waits for `/healthz`, and retires the old one. The GitHub Actions
+check runs in parallel. No manual command on the server is needed.
+
+The poller exists because ArvanCloud's security group blocks inbound GitHub
+webhook deliveries from most GitHub addresses. GitHub's own webhook can return
+`502 failed to connect to host`; the outbound poll is reliable. The unit is
+`pbs-autodeploy.timer`, the script is `/usr/local/sbin/pbs-autodeploy.sh`, and
+the last deployed commit is stored in `/var/lib/pbs-autodeploy/last-sha`. The
+deploy token is `/etc/pbs-autodeploy.token` (root-only, never in the repository).
 
 Manual redeploy: Coolify -> PBS -> pbs-web -> Deploy. The application UUID is
-`fl3nuechuacmtxtijqyvyfxs`. Do not put Coolify tokens or webhook secrets in
-the repository.
+`fl3nuechuacmtxtijqyvyfxs`. Do not put Coolify tokens or API secrets in the
+repository.
 
 ### TLS and the ArvanCloud network boundary
 
@@ -467,9 +475,8 @@ docker tag docker.iranserver.com/coollabsio/coolify-helper:1.0.19 \
 ### Environment
 
 No runtime environment variables are required. Do not add analytics, remote
-fonts, third-party scripts, a chat widget or a form backend. The Coolify token
-and the GitHub webhook secret are server/repository settings, never files in
-this repository.
+fonts, third-party scripts, a chat widget or a form backend. The Coolify deploy
+token is a root-only server setting, never a file in this repository.
 
 ### After a deploy
 
@@ -489,7 +496,7 @@ curl -sS https://pbsmarketing.ir/sitemap.xml | head
 - [ ] `https://www.pbsmarketing.ir/...` returns 301 to the apex.
 - [ ] `/_astro/*` answers with a one-year browser TTL.
 - [ ] `robots.txt` and `sitemap.xml` reference `https://pbsmarketing.ir`.
-- [ ] The repository webhook is active and a test push auto-deployed.
+- [ ] `pbs-autodeploy.timer` is active and a test push auto-deployed.
 - [ ] The four contact identifiers are verified, or launch explicitly accepts
       the pending state.
 
