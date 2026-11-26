@@ -1,0 +1,14 @@
+.git
+.github
+.astro
+dist
+node_modules
+.vscode
+test-results
+playwright-report
+.lighthouse
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
