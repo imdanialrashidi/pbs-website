@@ -3,7 +3,7 @@
 This repository is the production public website for **PBS | Practical Business
 Solutions**, an independent, early-stage B2B digital solutions team. It is
 Persian-first with a real English LTR page, four bilingual service pages, an
-about page and a separate portfolio route, statically built for GitHub Pages.
+about page and a separate portfolio route, statically built for Coolify.
 
 For content truth and the PBS offer, read
 [`docs/PBS_Business_DNA.md`](docs/PBS_Business_DNA.md). For colour, typography,
@@ -39,7 +39,7 @@ logo and interaction standards, read
 | Portfolio composition | `src/components/work/WorkPage.astro` |
 | Deployment base/site derivation | `astro.config.mjs` |
 | Sitemap and robots routes | `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` |
-| Pages workflow | `.github/workflows/deploy.yml` |
+| Verification workflow | `.github/workflows/verify.yml` |
 | Asset provenance and licences | [CREDITS.md](CREDITS.md) |
 
 Read the relevant owner before changing a contract. Do not create a second
@@ -253,29 +253,34 @@ There are exactly four public channels: WhatsApp, Bale, Telegram and phone.
 - `astro.config.mjs` derives `site` and `base` from `SITE_URL` / `BASE_PATH`, a
   `public/CNAME` custom domain, or `GITHUB_REPOSITORY`. Keep that precedence.
 - Production is the apex custom domain `pbsmarketing.ir`, pinned in
-  `public/CNAME`. Cloudflare is the DNS host and must stay **Proxied** (orange
-  cloud) in front of GitHub Pages: the four Pages `A` records and the `www`
-  `CNAME` to the repository host are origin records, not public answers. A
-  DNS-only production domain is throttled to unusable from Iranian networks.
-  Pages ignores the `CNAME` file for Actions deployments, so the custom domain
-  must also be set in Pages settings and HTTPS enforced. Do not commit a second
-  domain file or hardcode the host in components. Details: README
-  "Deployment".
+  `public/CNAME` and served by Coolify on the ArvanCloud VPS through Coolify's
+  Traefik. `www` permanently redirects to the apex. Do not point the domain at
+  GitHub Pages and do not add a second domain file.
+- The production image is `Dockerfile`: Node 24 build stage, nginx 1.29 runtime,
+  port 80 and `/healthz`. `docker/nginx.conf` owns cache, compression, security
+  headers and the static 404. TLS, HTTP/2, HTTP/3 and redirects stay at Traefik.
+- A push to `main` triggers the repository webhook and a Coolify deployment. The
+  image build must run `npm run verify`. Keep `.github/workflows/verify.yml`
+  pinned to full commit SHAs, least-privilege permissions and a lockfile install.
+- The ArvanCloud security group `centralized_arCdnGroup` admits origin traffic
+  from ArvanCloud CDN and Iranian networks but times out from most US/EU
+  addresses, so Let's Encrypt HTTP-01 fails. HTTPS is not complete until the
+  group is opened for 80/443 or ArvanCloud CDN is enabled; verify a normal
+  client certificate before claiming it. Never weaken this check.
 - All links and root-relative public assets must go through `href()`,
   `localeHref()`, `localePageHref()` or `pagePath()` in `src/lib/`. Config links
   stay plain fragments (`#contact`). Never hardcode `/pbs-website/`.
-- The Pages workflow must remain pinned to full commit SHAs, use least-privilege
-  permissions, install from the lockfile, and run `npm run verify`.
-- Test a project-page subpath before claiming deployment compatibility:
+- Project-path builds are a compatibility regression, not production. Test one
+  before changing the base layer:
 
 ```sh
 SITE_URL=https://OWNER.github.io BASE_PATH=/REPO/ npm run build
 BASE_PATH=/REPO/ npm run preview
 ```
 
-- GitHub Pages has no server-side fallback. Preserve the static `404.html` and
-  in-page navigation.
-- Deployment configuration is not permission to deploy.
+- Preserve the static `404.html` and in-page navigation.
+- Deployment configuration is not permission to deploy. Commit, push and deploy
+  only when explicitly requested.
 
 ## Commands and verification
 

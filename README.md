@@ -6,9 +6,10 @@ is a real LTR page at `/en/`. The portfolio is a route pair at `/work/` and
 `/en/work/`; the about page and four service pages extend the same bilingual
 build. All pages are prerendered in the same static Astro build.
 
-Production is served at **https://pbsmarketing.ir** (apex). The custom domain is
-pinned in `public/CNAME`; `astro.config.mjs` derives the absolute site URL and
-the root base from it.
+Production is served at **https://pbsmarketing.ir** (apex) from a static nginx
+container on the PBS VPS, managed by **Coolify**. The custom domain is pinned in
+`public/CNAME`; `astro.config.mjs` derives the absolute site URL and the root
+base from it.
 
 The site is deliberately static: no backend, CMS, database, analytics, remote
 font service, third-party script or fake inquiry submission. Contact actions
@@ -25,7 +26,7 @@ navy surfaces.
 - Lucide icons via `@lucide/astro`, inlined at build time
 - Self-hosted Vazirmatn (Persian) and Inter (English) variable WOFF2 fonts
 - Native `<dialog>` for the mobile menu, native `<details>` for FAQ items
-- GitHub Actions deployment to GitHub Pages
+- Coolify-managed static container; GitHub Actions verification
 
 No UI framework, CSS framework, hydration island, image CDN or runtime remote
 asset is used.
@@ -73,7 +74,8 @@ npm run preview      # serve the production build
 npm run verify       # npm run check && npm run build
 ```
 
-Verify the production custom domain and the GitHub Pages project path:
+Verify the production build and, optionally, the project-path compatibility
+regression:
 
 ```sh
 npm run verify                     # with public/CNAME: https://pbsmarketing.ir/
@@ -239,9 +241,9 @@ There is no contact form, email endpoint, API or storage in the PBS site.
   page. The portfolio is included only when both locale portfolios contain at
   least one real project.
 - `src/pages/robots.txt.ts` generates `/robots.txt` with the absolute sitemap URL
-  for the current deployment base. On a project-path GitHub Pages deployment,
-  crawlers still read `robots.txt` only from the origin root; see the deployment
-  note below.
+  for the current deployment base. Production is at the origin root, so
+  crawlers discover the sitemap normally; project-path builds are only a
+  compatibility regression.
 - `src/lib/schema.ts` generates JSON-LD from visible content: Organization,
   WebSite, WebPage, FAQPage on the homepage, Service plus BreadcrumbList on a
   service page, AboutPage plus BreadcrumbList on the about page, and breadcrumb
@@ -359,198 +361,143 @@ is dropped; a dead fragment link fails the build.
 
 ## Deployment
 
-Production is the apex custom domain **https://pbsmarketing.ir**, served by
-GitHub Pages at the site root and delivered through Cloudflare.
-`public/CNAME` is the build input that makes `astro.config.mjs` use
-`site: "https://pbsmarketing.ir"` and `base: "/"`. Because
-the site publishes from a custom GitHub Actions workflow, Pages ignores a
-`CNAME` file in the artifact: the same domain must also be set under
-**Settings → Pages → Custom domain**. Do not add a second domain file or
-hardcode the host in components.
+Production is **https://pbsmarketing.ir** (apex), with **www** permanently
+redirecting to the apex. It runs as a static nginx container on the ArvanCloud
+VPS `185.226.119.68` and is managed by **Coolify** (project `PBS`, application
+`pbs-web`). `public/CNAME` remains the build-time source of truth:
+`astro.config.mjs` derives `site: "https://pbsmarketing.ir"` and `base: "/"`
+from it. There is no server runtime.
 
-The included [Pages workflow](.github/workflows/deploy.yml) is pinned to full
-commit SHAs, installs from the lockfile, runs `npm run verify`, and requests only
-the permissions Pages needs. A push to `main` or a manual workflow run publishes
-the build. This repository change does **not** deploy it.
+### Topology
 
-### Why Cloudflare sits in front of Pages
-
-Every GitHub Pages custom domain is served from the same Fastly edge
-(`185.199.108-111.153`, Frankfurt for this zone). From Iranian consumer networks
-that edge is throttled and frequently reset mid-response, so a page never
-finishes loading even though the host is healthy. Measured from Tehran on
-2026-11-15:
-
-| Request | Result |
+| Layer | What runs there |
 | --- | --- |
-| `https://pbsmarketing.ir/` (59 KB HTML) | stalls after 1-15 KB, times out |
-| `https://pbsmarketing.ir/_astro/*.woff2` (111 KB) | stalls after 21 KB |
-| `https://pbsmarketing.ir/robots.txt` (69 B) | `200` in 0.5 s |
-| `pbsmarketing.ir` from 8 public nodes (IL, IT, PL, PT, RO, RU, SE, UA) | `200` in 0.18-0.33 s |
-| `https://cdnjs.cloudflare.com/...js` (Cloudflare, 600 KB) | `200` in 1.1 s |
-| `https://www.cloudflare.com/` (Cloudflare, 1.3 MB) | `200` in 1.7 s |
+| DNS | ArvanCloud zone; apex and `www` A records -> `185.226.119.68` |
+| Edge | Coolify's Traefik: HTTP -> HTTPS, www -> apex, HTTP/2, HTTP/3, TLS |
+| Origin | `Dockerfile`: Node 24 build stage, nginx 1.29 runtime on port 80 |
+| Health | `GET /healthz` -> `200 ok`, checked by Coolify |
+| Limits | 128 MB memory, 256 MB swap |
+| Auto deploy | GitHub `push` webhook -> Coolify; the image build runs `npm run verify` |
+| CI | `.github/workflows/verify.yml` runs `npm ci` and `npm run verify` |
 
-The build, the DNS and the certificate are fine; the last mile to GitHub Pages
-is not. Cloudflare terminates that last mile on an edge Iranian networks can
-reach, and adds HTTP/3, Brotli, edge caching and a proxy that keeps answering
-while the origin is slow. Pages keeps serving the artifact; it stops being the
-public entry point.
+The GitHub Pages workflow has been retired. `public/CNAME` is still used for
+the canonical site URL, but the domain must not point at GitHub Pages.
 
-**Never** leave `pbsmarketing.ir` or `www.pbsmarketing.ir` on **DNS only** (grey
-cloud) in production. That is the configuration that times out.
-
-### One-time DNS setup in Cloudflare
-
-The `.ir` registrar delegates the zone to Cloudflare (`lila` and `vicky`
-nameservers). All public records live in that zone.
-
-| Type | Name | Content | Proxy status |
-| --- | --- | --- | --- |
-| `A` | `@` | `185.199.108.153` | **Proxied** |
-| `A` | `@` | `185.199.109.153` | **Proxied** |
-| `A` | `@` | `185.199.110.153` | **Proxied** |
-| `A` | `@` | `185.199.111.153` | **Proxied** |
-| `CNAME` | `www` | `imdanialrashidi.github.io` | **Proxied** |
-
-- No apex `AAAA` records. While the names are proxied, Cloudflare answers `AAAA`
-  from its own network; a stored GitHub Pages `AAAA` would only point the origin
-  at a host that is unreachable from the networks this proxy exists for.
-- `www` points at the repository host, never at the apex, so Cloudflare's
-  flattening still has a real origin.
-- Remove parked `A`/`CNAME` records for `@` and `www`, and keep `MX`/`TXT`
-  records unproxied.
-
-Two things caught people out when this zone was switched over:
-
-- **Universal SSL must be active.** The edge certificate exists per zone, and
-  Cloudflare issues it once the zone has a proxied record. If
-  **SSL/TLS → Edge Certificates → Universal SSL** still reads *pending* after
-  the switch, wait (usually minutes, up to 24 h) before assuming a DNS fault.
-- **GitHub will complain about the DNS check.** With the records proxied, Pages
-  settings cannot see `185.199.*` and may show a DNS warning. That warning is
-  cosmetic: the site, the certificate and `Enforce HTTPS` keep working. It only
-  matters when the certificate has to be renewed; see below.
-
-Verify from a machine that can query public DNS:
+### Deploy a change
 
 ```sh
-dig +short pbsmarketing.ir A          # Cloudflare addresses, not 185.199.*
-dig +short www.pbsmarketing.ir        # the same Cloudflare addresses
-curl -sSI https://pbsmarketing.ir/ | grep -i -E '^server|^cf-ray'
+git add .
+git commit -m "..."
+git push origin main
 ```
 
-`server: cloudflare` plus a `cf-ray` header means the proxy is on. A `185.199.*`
-answer means the record is still DNS only.
+The push triggers the repository webhook. Coolify clones `main`, builds the
+image, runs `npm run verify` inside the build, starts the new container, waits
+for `/healthz`, and retires the old one. The GitHub Actions check runs in
+parallel. No manual command on the server is needed.
 
-### Certificate and proxy order
+Manual redeploy: Coolify -> PBS -> pbs-web -> Deploy. The application UUID is
+`fl3nuechuacmtxtijqyvyfxs`. Do not put Coolify tokens or webhook secrets in
+the repository.
 
-GitHub issues and renews the Pages certificate itself. The current one covers
-`pbsmarketing.ir` and `www.pbsmarketing.ir` (Let's Encrypt, issued 2026-11-15,
-expires 2027-02-13). GitHub verifies the domain through DNS, so the order is:
+### TLS and the ArvanCloud network boundary
 
-1. Push the release commit to `main`, or run the workflow manually, and set
-   **Settings → Pages → Source** to **GitHub Actions**.
-2. Add `pbsmarketing.ir` under **Custom domain** while the records are still
-   **DNS only**, and wait for the certificate to read **approved** and
-   **Enforce HTTPS** to become available.
-3. Then switch both records to **Proxied**, set the SSL mode to **Full (strict)**,
-   and keep **Enforce HTTPS** on in Pages.
+The VPS sits behind ArvanCloud's `centralized_arCdnGroup` security group. It
+accepts origin traffic from ArvanCloud CDN and Iranian networks but times out
+from most US/EU addresses. As a result, Let's Encrypt HTTP-01 cannot reach port
+80 and Traefik serves its default certificate to the public until one of these
+infrastructure changes is made:
 
-If a renewal ever stalls while proxied, set the records back to **DNS only** for
-a day, let GitHub renew, and re-enable the proxy. Check
-`https_certificate.expires_at` in
-`https://api.github.com/repos/imdanialrashidi/pbs-website/pages` around each
-renewal window.
+1. **Recommended:** enable ArvanCloud CDN for `pbsmarketing.ir` and
+   `www.pbsmarketing.ir`. The edge terminates TLS with Arvan's managed
+   certificate, caches the static site, and reaches the origin from its own
+   network.
+2. Open inbound `80/tcp` and `443/tcp` from `0.0.0.0/0` in the ArvanCloud
+   security group. Traefik then completes HTTP-01 and obtains and renews a
+   Let's Encrypt certificate automatically. This also makes the origin globally
+   reachable.
+3. With an ArvanCloud API key, issue a wildcard certificate over DNS-01
+   (`pbsmarketing.ir`, `*.pbsmarketing.ir`) and install it in Traefik. This fixes
+   HTTPS for the current network but does not remove the global-access limit.
 
-### Cloudflare settings for a static GitHub Pages origin
+Do not claim HTTPS is complete until a normal client validates the certificate:
 
-Set once, in the `pbsmarketing.ir` zone. These replace the server behaviour
-GitHub Pages cannot express: caching, headers and redirects.
+```sh
+curl -sSI https://pbsmarketing.ir/
+```
 
-**SSL/TLS → Overview**
-- Encryption mode **Full (strict)**. `Flexible` loops, because Pages already
-  force-redirects HTTP to HTTPS.
-- **Always Use HTTPS** on, **Automatic HTTPS Rewrites** on.
-- **Minimum TLS 1.2**, **TLS 1.3** on, **HTTP/3** on, **0-RTT** on.
-- **HSTS** on, `max-age=15552000; includeSubDomains`. Add `preload` only after the
-  zone has been stable for months.
+### DNS
 
-**Speed**
-- **Brotli** on, **Tiered Cache** on.
-- **Rocket Loader**, **Auto Minify**, **Early Hints** off. Pages already serves
-  hashed, minified assets, and Rocket Loader only reorders scripts.
+| Type | Name | Value | Notes |
+| --- | --- | --- | --- |
+| `A` | `@` | `185.226.119.68` | required |
+| `A` | `www` | `185.226.119.68` | Traefik redirects to the apex |
 
-**Caching → Cache Rules**
-1. `starts_with(http.request.uri.path, "/_astro/")` → *Eligible for cache*, Edge
-   TTL **1 year**, Browser TTL **1 year**. Astro hashes these filenames, so a
-   cached copy can never be stale. This is the rule that stops a slow origin from
-   costing a font download.
-2. Optional: everything else → *Eligible for cache*, Edge TTL **1 hour**, Browser
-   TTL **respect origin**. Pages caps every origin response at `max-age=600`.
-   Enable this rule only together with the purge step below.
+No apex `AAAA` record while the origin has no IPv6 address. Do not add a second
+domain file or hardcode the host in components.
 
-**Rules → Redirect Rules**
-- `http.host eq "www.pbsmarketing.ir"` → dynamic **301** to
-  `concat("https://pbsmarketing.ir", http.request.uri.path)`, *preserve query
-  string*. Saves a round trip through Pages' own `www` redirect.
+### What the container serves
 
-**Rules → Transform Rules → Modify Response Header** (all incoming requests)
-- `X-Content-Type-Options: nosniff`
-- `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy: camera=(), geolocation=(), microphone=()`
-- `X-Frame-Options: SAMEORIGIN`
+`docker/nginx.conf` owns static delivery:
 
-Pages cannot set response headers; the edge is the only place these can live.
+- HTML: `Cache-Control: no-cache` plus ETags.
+- `/_astro/*`: one year; `/brand/*` and images: 30 days.
+- gzip level 6 for HTML, CSS, JavaScript, JSON, XML and SVG.
+- `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy` and one-year HSTS.
+- Unknown paths return the static `404.html` with a 404 status.
+- `/healthz` is an internal health endpoint, not linked from the site.
 
-**Do not enable**: Bot Fight Mode (it challenges crawlers), Under Attack Mode as
-a permanent setting, Rocket Loader, or any analytics/script injection. The site
-ships no third-party request and has no consent layer to gate one.
+TLS, HTTP/2, HTTP/3 and the `www` redirect stay at Traefik.
 
-### Purge the edge after a deploy
+### Build images
 
-Only needed for the optional cache-everything rule. Add two repository secrets:
+Docker Hub is filtered from this network. The image defaults to
+`docker.iranserver.com/library/node:24-alpine` and
+`docker.iranserver.com/library/nginx:1.29-alpine`; override the `NODE_IMAGE`
+and `NGINX_IMAGE` build arguments elsewhere. Coolify also needs its helper
+image locally before the first build:
 
-| Secret | Scope |
-| --- | --- |
-| `CLOUDFLARE_ZONE_ID` | the `pbsmarketing.ir` zone id |
-| `CLOUDFLARE_API_TOKEN` | API token with `Zone → Cache Purge → Purge` only |
+```sh
+docker pull docker.iranserver.com/coollabsio/coolify-helper:1.0.19
+docker tag docker.iranserver.com/coollabsio/coolify-helper:1.0.19 \
+  docker.io/coollabsio/coolify-helper:1.0.19
+```
 
-The deploy job then purges the zone after `actions/deploy-pages` succeeds. With
-no secrets the step is skipped, and Cloudflare keeps respecting the origin's
-`max-age=600`.
+### Environment
 
-`astro.config.mjs` derives `site` and `base` in this order: `SITE_URL` /
-`BASE_PATH`, then `public/CNAME`, then GitHub repository values. A project
-repository without a custom domain builds at
-`https://<owner>.github.io/<repo>/`; an `<owner>.github.io` repository builds at
-the root. Keep `output: "static"`.
+No runtime environment variables are required. Do not add analytics, remote
+fonts, third-party scripts, a chat widget or a form backend. The Coolify token
+and the GitHub webhook secret are server/repository settings, never files in
+this repository.
 
-The project-path build is a compatibility regression, not the production shape.
-The static `404.html` is generated; there is no server rewrite.
+### After a deploy
 
-### After launch
-
-1. Confirm `https://pbsmarketing.ir/`, `/en/`, `/about/`, the four service pairs,
-   `/work/` and `/404.html` load from a normal mobile connection, not only from
-   the office network.
-2. Submit `https://pbsmarketing.ir/sitemap.xml` in Google Search Console and Bing
-   Webmaster Tools.
+```sh
+curl -sSI http://pbsmarketing.ir/ | head           # 301 to https
+curl -sSI https://pbsmarketing.ir/ | head          # 200 with a valid certificate
+curl -sS https://pbsmarketing.ir/robots.txt
+curl -sS https://pbsmarketing.ir/sitemap.xml | head
+```
 
 ### Release checklist
 
-- [ ] `src/config/pbs/contact.ts` holds four verified contact values, or the
-      launch explicitly accepts the honest "details coming soon" state.
-- [ ] `public/CNAME` contains exactly `pbsmarketing.ir`.
-- [ ] The apex `A` records and the `www` `CNAME` are **Proxied** in Cloudflare.
-- [ ] `dig +short pbsmarketing.ir A` returns Cloudflare addresses, and
-      `curl -sSI https://pbsmarketing.ir/` returns `server: cloudflare`.
-- [ ] SSL mode is **Full (strict)** and Pages still has **Enforce HTTPS** on.
-- [ ] Pages source is **GitHub Actions** and the custom domain is verified.
 - [ ] `npm run verify` passes on the release commit.
-- [ ] `https://pbsmarketing.ir/robots.txt` and `/sitemap.xml` are live and
-      reference the production host.
+- [ ] Coolify deployment finished and the container is `healthy`.
+- [ ] `http://pbsmarketing.ir/` returns 301 to `https://pbsmarketing.ir/`.
+- [ ] `https://pbsmarketing.ir/` has a valid certificate.
+- [ ] `https://www.pbsmarketing.ir/...` returns 301 to the apex.
 - [ ] `/_astro/*` answers with a one-year browser TTL.
-- [ ] The sitemap is submitted after DNS is live.
+- [ ] `robots.txt` and `sitemap.xml` reference `https://pbsmarketing.ir`.
+- [ ] The repository webhook is active and a test push auto-deployed.
+- [ ] The four contact identifiers are verified, or launch explicitly accepts
+      the pending state.
+
+### Compatibility regression
+
+`astro.config.mjs` still supports `SITE_URL` / `BASE_PATH` project-path builds
+for compatibility. That is not the production shape. After testing a subpath,
+rerun `npm run verify` so `dist/` contains the production build.
 
 ## Verification
 
@@ -590,19 +537,20 @@ Browser checks used for this site:
   canonical, `hreflang`, Open Graph, JSON-LD, sitemap, robots and the static 404
   all use `https://pbsmarketing.ir/`.
 
-### Edge checks (production, after the proxy is on)
+### Production checks
 
 ```sh
-curl -sSI https://pbsmarketing.ir/ | grep -i -E '^server|^cf-ray|^cache-control'
+curl -sSI https://pbsmarketing.ir/ | grep -i -E '^server|^cache-control|^strict-transport-security'
 asset=$(curl -sS https://pbsmarketing.ir/ | grep -o '/_astro/[^"]*\.css' | head -1)
-curl -sSI "https://pbsmarketing.ir$asset" | grep -i -E '^cache-control|^cf-cache-status'
+curl -sSI "https://pbsmarketing.ir$asset" | grep -i '^cache-control'
 curl -sS -o /dev/null -w 'http=%{http_code} version=%{http_version} total=%{time_total}s size=%{size_download}\n' \
   https://pbsmarketing.ir/
 ```
 
-Expected: `server: cloudflare`, HTTP/2 or HTTP/3 negotiated, a 59 KB page in about
-a second from Iran, and a one-year `cache-control` on the hashed `/_astro/*`
-asset. `cf-cache-status: HIT` on the second request confirms the edge cache.
+Expected: `server: nginx` (or `server: arvancloud` when the CDN is on), HTTP/2
+or HTTP/3 negotiated, and a one-year `cache-control` on the hashed
+`/_astro/*` asset. The origin enforces the security headers; verify them with
+`curl -sSI`. Edge cache HITs only appear after ArvanCloud CDN is enabled.
 
 Lighthouse lab results and field Core Web Vitals are not guaranteed by the build
 itself. If you report them, use a production build and record the exact URL,
